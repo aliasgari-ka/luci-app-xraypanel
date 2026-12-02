@@ -1,0 +1,6 @@
+# Sets the clock as soon as the internet link comes up, before Xray's first proxy check.
+# A clock that booted days behind would otherwise keep VMess/REALITY servers refusing it.
+[ "$ACTION" = ifup ] || exit 0
+ip route show default 2>/dev/null | grep -q . || exit 0
+[ "$(uci -q get xraypanel.main.enabled)" = 1 ] || exit 0
+( /usr/share/xraypanel/clock.sh sync ) </dev/null >/dev/null 2>&1 &
