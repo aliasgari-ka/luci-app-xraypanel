@@ -19,6 +19,7 @@ cron_update() {
 	grep -v '# xraypanel$' "$CRON" > "$tmp"
 	if [ "$state" = on ]; then
 		echo "* * * * * $XP_DIR/watchdog.sh # xraypanel" >> "$tmp"
+		echo "*/5 * * * * $XP_DIR/clock.sh save # xraypanel" >> "$tmp"
 		case "$geo" in
 			daily) echo "30 4 * * * $XP_DIR/geoupdate.sh >/dev/null 2>&1 # xraypanel" >> "$tmp" ;;
 			weekly) echo "30 4 * * 5 $XP_DIR/geoupdate.sh >/dev/null 2>&1 # xraypanel" >> "$tmp" ;;
@@ -157,6 +158,7 @@ start_service() {
 }
 
 stop_service() {
+	$XP_DIR/clock.sh save
 	fw stop
 	fw unguard
 }

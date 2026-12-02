@@ -16,6 +16,7 @@ It is built for routers with little memory. There is no extra daemon: the panel 
 - **DNS through Xray.** Avoids poisoned answers. Only routed interfaces use it (their port 53 is redirected to Xray), so direct networks and devices keep the normal DNS. Iranian domains and your proxy servers' hostnames are resolved directly. The proxied DNS server can be a plain IP or encrypted DNS-over-HTTPS such as `https://1.1.1.1/dns-query`.
 - **Automatic geo updates.** Daily or weekly through cron, downloaded through the proxy when possible. Files are checked against the published SHA-256 when the source has one, and tested against your rules before they replace the old ones.
 - **Fail-open watchdog.** Every minute the router checks the proxy. LAN traffic only goes through Xray while it answers. After three failed checks, LAN goes back to direct until the proxy recovers.
+- **Clock without NTP.** VMess and REALITY servers refuse a client whose clock is about 2 minutes off. Where NTP gets no answer, the router sets its clock from an HTTP `Date` header as soon as the internet comes up and after a failed check, and saves the time every 5 minutes so it boots close to it after a power cut.
 - **Per-device and per-network bypass.** Choose which interfaces are routed (for example only `br-lan`, so a second "direct" Wi-Fi stays direct) and which IPs never go through Xray. The *Devices* page lists the clients it sees and lets you tick the ones that should go direct; the change applies at once, without restarting Xray.
 - **A server per Wi-Fi network.** On the *Wi-Fi* page a network that goes through Xray can use its own server, or the fastest live server of a whole subscription, instead of the main one, for example one SSID through a Turkey server and another through Germany. Pick *New network through Xray* to give one SSID its own subnet first. Direct and blocked rules still apply on that network; only the traffic that would use the proxy goes to its server.
 - **QUIC blocking** so apps fall back to TCP, which the redirect can carry.
@@ -108,5 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/aliasgari-ka/luci-app-xraypanel/mai
 - **Devices**: لیست دستگاه‌های شبکه؛ با تیک زدن، یک دستگاه روی شبکه‌ی پراکسی مستقیم می‌رود، بدون ری‌استارت Xray.
 - **Settings**: انتخاب شبکه‌هایی که از Xray رد شوند، دستگاه‌هایی که همیشه مستقیم بمانند، DNS (ساده یا رمزنگاری‌شده با DoH) و زمان‌بندی آپدیت geo.
 - **Status**: وضعیت، تأخیر پروکسی، مصرف رم و لاگ.
+
+روتر بدون باتری ساعت، بعد از قطع برق با ساعت عقب روشن می‌شود و سرورهای VMess و REALITY آن را رد می‌کنند. اگر NTP جواب ندهد، پنل همان لحظه‌ی وصل شدن اینترنت ساعت را از هدر `Date` یک سایت تنظیم می‌کند و هر ۵ دقیقه ساعت را ذخیره می‌کند.
 
 فقط TCP از پروکسی رد می‌شود و فقط IPv4 پشتیبانی می‌شود.
