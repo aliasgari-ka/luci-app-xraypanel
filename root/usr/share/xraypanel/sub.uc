@@ -88,6 +88,12 @@ for (let k in [ 'node', 'backup' ]) {
 uci.foreach('xraypanel', 'rule', (r) => {
 	if (substr(r.outbound ?? '', 0, 5) == 'node-') pinned[substr(r.outbound, 5)] = true;
 });
+// Wi-Fi networks with their own server: main.net_out holds "network=node-x".
+let net_out = uci.get('xraypanel', 'main', 'net_out') ?? [];
+for (let e in (type(net_out) == 'array' ? net_out : [ net_out ])) {
+	let i = index(e, '=node-');
+	if (i >= 0) pinned[substr(e, i + 6)] = true;
+}
 
 let old = {};
 uci.foreach('xraypanel', 'node', (s) => {

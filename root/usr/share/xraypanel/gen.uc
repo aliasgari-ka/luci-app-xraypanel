@@ -26,7 +26,8 @@ function opt(v, d) { return (v == null || v == '') ? d : v; }
 function on(v, d) {
 	if (v == null || v == '') return d;
 	v = lc(`${v}`);
-	return v == '1' || v == 'true' || v == 'on' || v == 'yes';
+	// Same values as config_get_bool, which firewall.sh uses.
+	return v == '1' || v == 'true' || v == 'on' || v == 'yes' || v == 'enabled';
 }
 
 function list(v) {
@@ -548,12 +549,43 @@ function geo_has(file, code, missing) {
 	return index(d, chr(10, length(code)) + code) >= 0;
 }
 
+// A real IPv6 address or range: Xray rejects the whole configuration for a bad one.
+function valid_ip6(v) {
+	let m = match(v, /^([0-9a-fA-F:.]+)(\/([0-9]{1,3}))?$/);
+	if (!m || index(m[1], ':') < 0 || (m[3] != null && +m[3] > 128)) return false;
+	let a = m[1];
+	let v4 = match(a, /^(.*:)([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$/);
+	if (v4) {
+		for (let i = 2; i <= 5; i++) if (+v4[i] > 255) return false;
+		a = v4[1] + '0:0';
+	}
+	let d = split(a, '::');
+	if (length(d) > 2) return false;
+	let g = [];
+	for (let s in d) if (s != '') push(g, ...split(s, ':'));
+	for (let x in g) if (!match(x, /^[0-9a-fA-F]{1,4}$/)) return false;
+	return length(d) == 2 ? length(g) <= 7 : length(g) == 8;
+}
+
+// Xray uses Go regular expressions: no lookaround or back-references, and a bad one fails it all.
+function valid_re(src) {
+	if (match(src, /\(\?<?[=!]|\\[1-9]/)) return false;
+	try { regexp(src); return true; } catch (e) { return false; }
+}
+
 function classify(v, label) {
 	v = trim(v);
 	if (v == '') return null;
 	let m = match(v, /^([a-z-]+):(.+)$/);
-	if (match(v, /^[0-9a-fA-F]*:[0-9a-fA-F:.]+(\/[0-9]+)?$/))
-		return [ 'ip', v ];
+	if (match(v, /^[0-9a-fA-F]*:[0-9a-fA-F:.]+(\/[0-9]+)?$/)) {
+		if (valid_ip6(v)) return [ 'ip', v ];
+		push(warnings, `Rule "${label}": "${v}" is not a valid IPv6 address, ignored`);
+		return null;
+	}
+	if (m && m[1] == 'regexp' && !valid_re(m[2])) {
+		push(warnings, `Rule "${label}": "${v}" is not a valid regular expression, ignored`);
+		return null;
+	}
 	if (m && m[1] == 'port') {
 		if (valid_ports(m[2])) return [ 'port', m[2] ];
 		push(warnings, `Rule "${label}": "${v}" is not a valid port or range, ignored`);

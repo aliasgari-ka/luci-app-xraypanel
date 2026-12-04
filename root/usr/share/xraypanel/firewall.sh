@@ -75,6 +75,9 @@ start() {
 	config_list_foreach main bypass_src add_src
 	config_get_bool quic main block_quic 1
 	config_get_bool dns main dns_enabled 1
+	# Only to a DNS inbound Xray really has: when new settings fail to build, Xray keeps running
+	# the previous config, which may have none, and DNS sent to a closed port fails for all of LAN.
+	[ "$dns" = 1 ] && ! grep -q '"dns-in"' "$XP_CONF" 2>/dev/null && dns=0
 	# br-lan only when no interface is chosen at all, not when the chosen ones are missing.
 	[ "$IFACES_SET" = 1 ] || IFACES='"br-lan"'
 

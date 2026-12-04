@@ -105,7 +105,7 @@ return view.extend({
 	save: function() {
 		var self = this, managed = {}, direct = [];
 		this.devs.forEach(function(d) {
-			if (!(d.proxied || d.bypassed)) return;
+			if (!(d.proxied || d.bypassed) || d.inrange) return;
 			managed[d.ip] = true;
 			var mode = self.pending[d.ip] || (d.bypassed ? MODE_DIRECT : MODE_PROXY);
 			if (mode === MODE_DIRECT) direct.push(d.ip);
@@ -182,7 +182,10 @@ return view.extend({
 			var row = E('tr', { 'class': 'tr' });
 			var control, now;
 
-			if (d.proxied || d.bypassed) {
+			if (d.inrange) {
+				control = E('em', { style: 'opacity:.75' }, _('Direct: in a range on the Settings page'));
+				now = badge(MODE_DIRECT, _('Direct'));
+			} else if (d.proxied || d.bypassed) {
 				var cur = d.bypassed ? MODE_DIRECT : MODE_PROXY;
 				var sel = E('select', {
 					'class': 'cbi-input-select',

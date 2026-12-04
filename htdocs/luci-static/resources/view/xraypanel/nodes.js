@@ -143,10 +143,12 @@ function checkLink(value) {
 // Anonymous UCI sections are renamed when a section above them is deleted, which would break
 // main.node, rule outbounds (node-<name>) and test results, so servers get fixed names.
 // Fixed width, so no name is the start of another one: Xray selectors match tag prefixes.
+// Subscriptions get fixed names ('s...') for the same reason: servers, the backup and Wi-Fi
+// networks point at them by name.
 var nameSeq = 0;
-function nodeName() {
+function nodeName(prefix) {
 	var name;
-	do name = 'n' + Date.now().toString(36) + ('00' + (nameSeq++ % 1296).toString(36)).slice(-2);
+	do name = (prefix || 'n') + Date.now().toString(36) + ('00' + (nameSeq++ % 1296).toString(36)).slice(-2);
 	while (uci.get('xraypanel', name));
 	return name;
 }
@@ -367,6 +369,9 @@ return view.extend({
 		s.addremove = true;
 		s.anonymous = true;
 		s.nodescriptions = true;
+		s.handleAdd = function(ev) {
+			return form.GridSection.prototype.handleAdd.call(this, ev, nodeName('s'));
+		};
 		// Deleting a subscription deletes the servers it brought in.
 		s.handleRemove = function(section_id, ev) {
 			uci.sections('xraypanel', 'node').forEach(function(n) {

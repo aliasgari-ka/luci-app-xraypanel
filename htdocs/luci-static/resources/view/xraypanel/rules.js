@@ -53,15 +53,43 @@ function validPorts(v) {
 	return ok ? true : _('Use ports 1-65535, ranges and commas, like 80,443,1000-2000');
 }
 
-function isIPv6(v) {
+// Anything shaped like an IPv6 address, valid or not.
+function looksIPv6(v) {
 	return /^[0-9a-f]*:[0-9a-f:.]+(\/\d+)?$/i.test(v);
+}
+
+// A real IPv6 address or range; Xray rejects the whole configuration for a bad one.
+// Same check as valid_ip6() in gen.uc.
+function isIPv6(v) {
+	var m = String(v).match(/^([0-9a-f:.]+)(\/(\d{1,3}))?$/i);
+	if (!m || m[1].indexOf(':') < 0 || (m[3] != null && +m[3] > 128)) return false;
+	var a = m[1], v4 = a.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+	if (v4) {
+		for (var i = 2; i <= 5; i++) if (+v4[i] > 255) return false;
+		a = v4[1] + '0:0';
+	}
+	var d = a.split('::');
+	if (d.length > 2) return false;
+	var g = [];
+	d.forEach(function(s) { if (s != '') g = g.concat(s.split(':')); });
+	if (!g.every(function(x) { return /^[0-9a-f]{1,4}$/i.test(x); })) return false;
+	return d.length == 2 ? g.length <= 7 : g.length == 8;
+}
+
+// Xray uses Go regular expressions, which have no lookaround or back-references.
+function validRegexp(src) {
+	if (/\(\?<?[=!]|\\[1-9]/.test(src)) return false;
+	try { new RegExp(src); return true; } catch (e) { return false; }
 }
 
 function checkDomain(section_id, v) {
 	if (!v) return true;
-	if (/^[a-z-]+:/i.test(v) && !isIPv6(v))
-		return DOMAIN_TYPES.test(v) ? true : _('Use geosite:, domain:, full:, keyword:, regexp: or ext: followed by a value');
-	if (/^[0-9.\/]+$/.test(v) || isIPv6(v))
+	if (/^[a-z-]+:/i.test(v) && !looksIPv6(v)) {
+		if (!DOMAIN_TYPES.test(v)) return _('Use geosite:, domain:, full:, keyword:, regexp: or ext: followed by a value');
+		if (/^regexp:/.test(v) && !validRegexp(v.substring(7))) return _('This regular expression is not valid');
+		return true;
+	}
+	if (/^[0-9.\/]+$/.test(v) || looksIPv6(v))
 		return _('This is an IP address; put it in the IP field');
 	return true;
 }
@@ -69,6 +97,7 @@ function checkDomain(section_id, v) {
 function checkIP(section_id, v) {
 	if (!v) return true;
 	if (IP_TYPES.test(v) || validIPv4(v) || isIPv6(v)) return true;
+	if (looksIPv6(v)) return _('This IPv6 address is not valid');
 	return _('Use geoip:xx or an address like 1.2.3.4 or 10.0.0.0/8');
 }
 
