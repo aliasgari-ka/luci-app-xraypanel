@@ -100,6 +100,33 @@ migrate_nodes() {
 		esac
 		i=$((i + 1))
 	done
+	# Subscriptions too: servers (sub), main.backup (sub:<name>) and main.net_out
+	# (network=sub:<name>) point at them by name.
+	i=0
+	while line=$(uci -q -X show "xraypanel.@subscription[$i]" | head -n1) && [ -n "$line" ]; do
+		old=${line#xraypanel.}
+		old=${old%%=*}
+		case "$old" in
+			cfg[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])
+				new="s${old#cfg}"
+				uci rename "xraypanel.$old=$new"
+				for r in $(uci -X show xraypanel | sed -n "s/^xraypanel\.\([^.]*\)\.sub='$old'\$/\1/p"); do
+					uci set "xraypanel.$r.sub=$new"
+				done
+				[ "$(uci -q get xraypanel.main.backup)" = "sub:$old" ] && uci set "xraypanel.main.backup=sub:$new"
+				for r in $(uci -q get xraypanel.main.net_out); do
+					case "$r" in
+						*=sub:"$old")
+							uci del_list "xraypanel.main.net_out=$r"
+							uci add_list "xraypanel.main.net_out=${r%=sub:*}=sub:$new"
+							;;
+					esac
+				done
+				changed=1
+				;;
+		esac
+		i=$((i + 1))
+	done
 	[ "$changed" = 1 ] && uci commit xraypanel
 	return 0
 }

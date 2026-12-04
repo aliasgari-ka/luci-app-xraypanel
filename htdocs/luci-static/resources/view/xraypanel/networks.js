@@ -359,10 +359,17 @@ return view.extend({
 		var srv = new ui.Select(cur, srvChoices, { sort: false });
 		var srvNote = E('div', { 'class': 'xn-muted', 'style': 'font-size:.85em;margin-top:4px;max-width:440px' });
 		var srvBox = E('div', { 'style': 'margin-top:8px' }, [ srv.render(), srvNote ]);
+		var srvFor = g.network;
 		var showSrv = function() {
 			var r = body.querySelector('input[name=xn-route]:checked');
 			var v = r ? r.value : g.network;
 			var rt = rts.filter(function(x) { return x.name == v; })[0];
+			// The select shows the chosen network's own server, so saving does not give that
+			// network the server of the one this Wi-Fi is leaving.
+			if (v != srvFor) {
+				srvFor = v;
+				if (v != '__new_proxied') srv.setValue((rt && rt.server) || '');
+			}
 			var shared = rt ? groups().filter(function(o) { return o.network == v && o.ssid != g.ssid; }) : [];
 			srvBox.style.display = (v == '__new_proxied' || (rt && rt.proxied)) ? '' : 'none';
 			srvNote.textContent = v == '__new_proxied'
@@ -467,14 +474,48 @@ return view.extend({
 		return this.commit();
 	},
 
+	// Removes a network createNet made: interface, bridge, DHCP, firewall zone and forwardings,
+	// and its entries in lan_ifaces and net_out.
+	removeNet: function(name) {
+		var dev = uci.get('network', name, 'device');
+		uci.sections('network', 'device').forEach(function(s) {
+			if (dev && s.name == dev) uci.remove('network', s['.name']);
+		});
+		uci.remove('network', name);
+		uci.sections('dhcp', 'dhcp').forEach(function(s) {
+			if (s['.name'] == name || s.interface == name) uci.remove('dhcp', s['.name']);
+		});
+		uci.sections('firewall', 'zone').forEach(function(s) {
+			if (s.name == name) uci.remove('firewall', s['.name']);
+		});
+		uci.sections('firewall', 'forwarding').forEach(function(s) {
+			if (s.src == name || s.dest == name) uci.remove('firewall', s['.name']);
+		});
+		var keep = L.toArray(uci.get('xraypanel', 'main', 'lan_ifaces')).filter(function(x) {
+			return x != name && x != dev;
+		});
+		if (L.toArray(uci.get('xraypanel', 'main', 'lan_ifaces')).length)
+			uci.set('xraypanel', 'main', 'lan_ifaces', keep.length ? keep : null);
+		setNetServer(name, null);
+	},
+
 	remove: function(g) {
 		var self = this;
+		// The network goes too if the panel made it (xnet, direct, xnet2...) and no other Wi-Fi uses it.
+		var own = /^(xnet|direct)\d*$/.test(g.network || '') &&
+			!uci.sections('wireless', 'wifi-iface').some(function(s) {
+				return s.network == g.network && g.sids.indexOf(s['.name']) < 0;
+			});
+		var also = own ? E('input', { 'type': 'checkbox', 'checked': 'checked' }) : null;
 		ui.showModal(_('Delete Wi-Fi network'), [
 			E('p', text(_('Delete "%s"? Devices connected to it will be disconnected.').format(g.ssid))),
+			own ? E('p', {}, E('label', {}, [ also, ' ',
+				text(_('Also delete network "%s" (its subnet, DHCP and firewall zone); no other Wi-Fi uses it').format(g.network)) ])) : '',
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
 				E('button', { 'class': 'cbi-button cbi-button-negative', 'click': function() {
 					g.sids.forEach(function(sid) { uci.remove('wireless', sid); });
+					if (also && also.checked) self.removeNet(g.network);
 					ui.hideModal();
 					self.commit();
 				} }, _('Delete'))

@@ -33,7 +33,7 @@ case "$1" in
 		# Persists to uci and syncs the live nftables set in place, without
 		# rebuilding the table or restarting Xray/dnsmasq (no service blip).
 		shift
-		is_ip() { echo "$1" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$'; }
+		is_ip() { xp_is_ipv4 "$1"; }
 		uci -q delete xraypanel.main.bypass_src 2>/dev/null
 		n=0
 		for ip in "$@"; do
