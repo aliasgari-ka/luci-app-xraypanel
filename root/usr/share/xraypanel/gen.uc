@@ -312,12 +312,18 @@ function parse_link(link) {
 	}
 }
 
-// Asks Xray whether it accepts this outbound on its own.
-function xray_accepts(ob) {
+// Asks Xray whether it accepts this outbound on its own. Returns null if it does, else Xray's reason.
+function xray_rejects(ob) {
 	fs.writefile(CHECK, sprintf('%J', { log: { loglevel: 'none' }, outbounds: [ ob ] }));
-	const ok = system(`/usr/bin/xray run -test -c ${CHECK} >/dev/null 2>&1`) == 0;
+	const p = fs.popen(`/usr/bin/xray run -test -c ${CHECK} 2>&1; echo "rc=$?"`, 'r');
+	const out = p?.read('all') ?? '';
+	p?.close();
 	fs.unlink(CHECK);
-	return ok;
+	if (match(out, /rc=0\s*$/)) return null;
+	// "Failed to start: ... > ... > reason": the last part is the actual reason.
+	const m = match(out, /Failed to start: [^\n]*/);
+	const parts = m ? split(m[0], ' > ') : [];
+	return length(parts) > 1 ? trim(parts[length(parts) - 1]) : 'Xray does not accept its settings';
 }
 
 function rule(fields, target) {
@@ -353,6 +359,16 @@ const main = uci.get_all('xraypanel', 'main') ?? {};
 const check_nodes = getenv('XP_CHECK_NODES') == '1';
 let warnings = [];
 let nodes = [];
+// Servers Xray refuses because they are VLESS without TLS; listed in one warning.
+let plain_vless = [];
+// Opt-in (Settings): use such servers anyway. Xray allows plain VLESS only to a local address, so
+// each one gets a local alias name that Xray's DNS maps back to the real address (dns.hosts).
+const plain_ok = on(main.allow_plain_vless, false);
+let plain_hosts = {};
+function is_local_addr(a) {
+	return !!match(a, /^(10|127)\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./) ||
+		!!match(lc(a), /(^|\.)(localhost|lan|local|internal|home\.arpa)$/);
+}
 // Subscription of each usable server (tag -> subscription section), for a backup that is a whole subscription.
 let node_sub = {};
 
@@ -374,13 +390,33 @@ uci.foreach('xraypanel', 'node', (s) => {
 	ob.streamSettings.sockopt ??= {};
 	// Server hostnames are resolved by the router itself, over IPv4.
 	ob.streamSettings.sockopt.domainStrategy ??= 'UseIPv4';
-	if (check_nodes && !xray_accepts(clean(ob))) {
-		push(warnings, `Server "${label}" skipped: Xray does not accept its settings`);
+	const vu = ob.protocol == 'vless' ? ob.settings?.vnext?.[0] : null;
+	if (plain_ok && vu && !is_local_addr(vu.address) && opt(ob.streamSettings.security, 'none') == 'none' &&
+	    opt(vu.users?.[0]?.encryption, 'none') == 'none') {
+		const real = vu.address, alias = lc(replace(s['.name'], '_', '-')) + '.xp-plain.lan';
+		plain_hosts[alias] = real;
+		vu.address = alias;
+		// Without a host option the HTTP Host header would carry the alias name.
+		for (let k in [ 'wsSettings', 'httpupgradeSettings', 'xhttpSettings' ])
+			if (ob.streamSettings[k] && !ob.streamSettings[k].host) ob.streamSettings[k].host = real;
+	}
+	const why = check_nodes ? xray_rejects(clean(ob)) : null;
+	if (why) {
+		// Xray 26 refuses VLESS that has neither TLS nor VLESS encryption unless the address is
+		// local: the UUID and all traffic would cross the internet in plain text.
+		if (index(why, 'without TLS or other encryption') >= 0) push(plain_vless, label);
+		else push(warnings, `Server "${label}" skipped: ${why}`);
 		return;
 	}
 	push(nodes, ob);
 	if (s.sub) node_sub[ob.tag] = s.sub;
 });
+
+if (length(plain_vless))
+	push(warnings, `${length(plain_vless)} server(s) skipped because they are VLESS without TLS (security=none), ` +
+		'which Xray 26 refuses: the connection would not be encrypted. Use the VMess or TLS link of the same server instead, ' +
+		'or, for servers you run yourself, turn on "Allow VLESS without TLS" in Settings. ' +
+		'Skipped: ' + join(', ', map(plain_vless, l => `"${l}"`)));
 
 if (!length(nodes)) {
 	for (let w in warnings) warn(w, '\n');
@@ -401,6 +437,8 @@ for (let n in nodes) {
 	// Newer outbound JSON may put the address straight into settings.
 	if (type(st.address) == 'string') add_server(st.address);
 }
+// The real addresses behind the plain VLESS alias names.
+for (let a, real in plain_hosts) add_server(real);
 
 // Usable servers of one subscription. Selectors match tag prefixes, so a tag that starts
 // another server's tag is left out (it would pull that server in as well).
@@ -793,6 +831,7 @@ const cfg = clean({
 	dns: {
 		tag: 'dns-internal',
 		queryStrategy: 'UseIPv4',
+		hosts: length(plain_hosts) ? plain_hosts : null,
 		servers: [
 			length(server_domains) ? { address: dns_direct, domains: server_domains, skipFallback: true } : null,
 			{ address: dns_direct, domains: [ 'geosite:ir', 'domain:ir' ], skipFallback: true },

@@ -45,6 +45,10 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
+		o = s.option(form.Flag, 'allow_plain_vless', _('Allow VLESS without TLS'),
+			_('Uses VLESS servers whose link has security=none, which Xray refuses by default. Their traffic, including the account UUID, is NOT encrypted: anyone on the path can read it. Turn on only for servers you run yourself.'));
+		o.default = '0';
+
 		s = m.section(form.NamedSection, 'main', 'main', _('DNS'));
 		s.addremove = false;
 
