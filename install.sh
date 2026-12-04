@@ -38,6 +38,8 @@ echo "Downloading geo files"
 /usr/share/xraypanel/geoupdate.sh || echo "Geo download failed. Press 'Update geo files' on the panel's Status page later."
 
 /etc/init.d/xraypanel enable
+# Loads the firewall include that lets redirected traffic in on every routed network.
+/etc/init.d/firewall reload >/dev/null 2>&1
 /etc/init.d/rpcd restart
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
 

@@ -244,7 +244,8 @@ return view.extend({
 		});
 		return fs.exec_direct('/usr/share/xraypanel/ctl.sh', [ 'speed' ]).then(function(out) {
 			// Name the server the download went through, so results of different servers can be compared.
-			if (used.length == 1) out = String(out || '').replace(/^OK:\s*/, 'OK: ' + used[0] + ': ');
+			// A function, so "$" in a server name is not read as a replacement pattern.
+			if (used.length == 1) out = String(out || '').replace(/^OK:\s*/, function() { return 'OK: ' + used[0] + ': '; });
 			notifyLines(out);
 		}).catch(function(e) {
 			ui.addNotification(null, E('p', [ e.message ]), 'error');
@@ -374,11 +375,20 @@ return view.extend({
 		};
 		// Deleting a subscription deletes the servers it brought in.
 		s.handleRemove = function(section_id, ev) {
+			var gone = {};
+			gone['sub:' + section_id] = true;
 			uci.sections('xraypanel', 'node').forEach(function(n) {
-				if (n.sub == section_id) uci.remove('xraypanel', n['.name']);
+				if (n.sub != section_id) return;
+				gone['node-' + n['.name']] = true;
+				uci.remove('xraypanel', n['.name']);
 			});
 			if (uci.get('xraypanel', 'main', 'backup') == 'sub:' + section_id)
 				uci.unset('xraypanel', 'main', 'backup');
+			// Wi-Fi networks that used it go back to the main server.
+			var nets = L.toArray(uci.get('xraypanel', 'main', 'net_out')).filter(function(e) {
+				return !gone[e.substring(e.indexOf('=') + 1)];
+			});
+			uci.set('xraypanel', 'main', 'net_out', nets.length ? nets : null);
 			return form.GridSection.prototype.handleRemove.apply(this, arguments);
 		};
 		s.modaltitle = function(section_id) {

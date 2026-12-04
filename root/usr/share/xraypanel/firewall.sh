@@ -45,7 +45,7 @@ add_iface() {
 	IFACES="${IFACES:+$IFACES, }\"$dev\""
 }
 add_src() {
-	if echo "$1" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$'; then
+	if xp_is_ipv4 "$1"; then
 		SRCS="${SRCS:+$SRCS, }$1"
 	else
 		note "Direct device \"$1\" is not an IPv4 address or range and was ignored"

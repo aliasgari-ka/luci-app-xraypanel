@@ -1,0 +1,5 @@
+# Xray answers redirected LAN connections on the router itself. fw4 accepts those only in zones
+# that have port forwards, so a routed network whose zone has input REJECT (a typical guest
+# network) would lose all web and DNS. Only connections the xraypanel redirect made match here.
+tcp dport 12345 ct status dnat accept comment "!xraypanel: Accept LAN traffic redirected to Xray"
+meta l4proto { tcp, udp } th dport 10853 ct status dnat accept comment "!xraypanel: Accept DNS redirected to Xray"

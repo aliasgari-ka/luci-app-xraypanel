@@ -29,9 +29,15 @@ function b64(s) {
 
 function link_name(l) {
 	if (match(l, /^vmess:\/\//i)) {
-		let raw = b64(substr(l, 8)), j = null;
+		// Some providers add "#name" after the base64 part, which would make decoding fail.
+		let body = substr(l, 8), frag = null, h = index(body, '#');
+		if (h >= 0) {
+			if (h < length(body) - 1) frag = urldec(substr(body, h + 1));
+			body = substr(body, 0, h);
+		}
+		let raw = b64(body), j = null;
 		if (raw != null) try { j = json(raw); } catch (e) {}
-		return (j && j.ps) ? `${j.ps}` : ((j && j.add) ? `vmess ${j.add}` : null);
+		return (j && j.ps) ? `${j.ps}` : frag ? frag : ((j && j.add) ? `vmess ${j.add}` : null);
 	}
 	let h = index(l, '#');
 	if (h >= 0 && h < length(l) - 1) return urldec(substr(l, h + 1));
