@@ -119,6 +119,13 @@ table ip $TABLE {
 		type filter hook forward priority filter - 5; policy accept;
 		$quic_rule
 	}
+	# Redirected connections are answered by Xray on the router, so every reply reaches the
+	# client with TTL 64, as if the whole internet were one hop away. Windows judges the
+	# internet by hop count when its active check is off and then shows "No internet".
+	chain output {
+		type filter hook output priority mangle; policy accept;
+		oifname @lan_if ct status dnat ip ttl 64 ip ttl set 52
+	}
 }
 EOF
 	); then
