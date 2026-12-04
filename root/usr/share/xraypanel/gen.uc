@@ -361,6 +361,14 @@ let warnings = [];
 let nodes = [];
 // Servers Xray refuses because they are VLESS without TLS; listed in one warning.
 let plain_vless = [];
+// Opt-in (Settings): use such servers anyway. Xray allows plain VLESS only to a local address, so
+// each one gets a local alias name that Xray's DNS maps back to the real address (dns.hosts).
+const plain_ok = on(main.allow_plain_vless, false);
+let plain_hosts = {};
+function is_local_addr(a) {
+	return !!match(a, /^(10|127)\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./) ||
+		!!match(lc(a), /(^|\.)(localhost|lan|local|internal|home\.arpa)$/);
+}
 // Subscription of each usable server (tag -> subscription section), for a backup that is a whole subscription.
 let node_sub = {};
 
@@ -382,6 +390,16 @@ uci.foreach('xraypanel', 'node', (s) => {
 	ob.streamSettings.sockopt ??= {};
 	// Server hostnames are resolved by the router itself, over IPv4.
 	ob.streamSettings.sockopt.domainStrategy ??= 'UseIPv4';
+	const vu = ob.protocol == 'vless' ? ob.settings?.vnext?.[0] : null;
+	if (plain_ok && vu && !is_local_addr(vu.address) && opt(ob.streamSettings.security, 'none') == 'none' &&
+	    opt(vu.users?.[0]?.encryption, 'none') == 'none') {
+		const real = vu.address, alias = lc(replace(s['.name'], '_', '-')) + '.xp-plain.lan';
+		plain_hosts[alias] = real;
+		vu.address = alias;
+		// Without a host option the HTTP Host header would carry the alias name.
+		for (let k in [ 'wsSettings', 'httpupgradeSettings', 'xhttpSettings' ])
+			if (ob.streamSettings[k] && !ob.streamSettings[k].host) ob.streamSettings[k].host = real;
+	}
 	const why = check_nodes ? xray_rejects(clean(ob)) : null;
 	if (why) {
 		// Xray 26 refuses VLESS that has neither TLS nor VLESS encryption unless the address is
@@ -396,7 +414,8 @@ uci.foreach('xraypanel', 'node', (s) => {
 
 if (length(plain_vless))
 	push(warnings, `${length(plain_vless)} server(s) skipped because they are VLESS without TLS (security=none), ` +
-		'which Xray 26 refuses: the connection would not be encrypted. Use the VMess or TLS link of the same server instead. ' +
+		'which Xray 26 refuses: the connection would not be encrypted. Use the VMess or TLS link of the same server instead, ' +
+		'or, for servers you run yourself, turn on "Allow VLESS without TLS" in Settings. ' +
 		'Skipped: ' + join(', ', map(plain_vless, l => `"${l}"`)));
 
 if (!length(nodes)) {
@@ -418,6 +437,8 @@ for (let n in nodes) {
 	// Newer outbound JSON may put the address straight into settings.
 	if (type(st.address) == 'string') add_server(st.address);
 }
+// The real addresses behind the plain VLESS alias names.
+for (let a, real in plain_hosts) add_server(real);
 
 // Usable servers of one subscription. Selectors match tag prefixes, so a tag that starts
 // another server's tag is left out (it would pull that server in as well).
@@ -810,6 +831,7 @@ const cfg = clean({
 	dns: {
 		tag: 'dns-internal',
 		queryStrategy: 'UseIPv4',
+		hosts: length(plain_hosts) ? plain_hosts : null,
 		servers: [
 			length(server_domains) ? { address: dns_direct, domains: server_domains, skipFallback: true } : null,
 			{ address: dns_direct, domains: [ 'geosite:ir', 'domain:ir' ], skipFallback: true },
